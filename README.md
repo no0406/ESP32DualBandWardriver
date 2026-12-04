@@ -17,18 +17,31 @@ as the Core of a node cluster. I forked the firmware because I wanted:
 
 | Branch | For | Changes |
 |---|---|---|
-| [`jcmk-c5-custom`](https://github.com/no0406/ESP32DualBandWardriver/tree/jcmk-c5-custom) (default) | JCMK C5 Wardriver, Solo or Core | 4-option boot menu, AP exit button, charge-only screen (battery %, voltage, charge rate, dimmed), tuned Solo scan timing |
-| [`xiao-c5-node`](https://github.com/no0406/ESP32DualBandWardriver/tree/xiao-c5-node) | Seeed XIAO ESP32-C5 as a node | XIAO pin map, yellow status LED, fix for WiFi results not reaching the Core, VS Code build tasks |
+| [`jcmk-c5-custom`](https://github.com/no0406/ESP32DualBandWardriver/tree/jcmk-c5-custom) (default) | JCMK C5 Wardriver, Core or Solo | 4-option boot menu, AP exit button, charge-only screen (battery %, voltage, charge rate, dimmed), tuned Solo scan timing, 8 MB flash layout |
+| [`xiao-c5-node`](https://github.com/no0406/ESP32DualBandWardriver/tree/xiao-c5-node) | Seeed XIAO ESP32-C5 as a node | XIAO pin map, yellow status LED, VS Code build tasks, 8 MB flash layout |
 | `main` | — | Untouched copy of upstream, used to pull in new versions |
 
 **Full details** (boot menu, charge screen, timing tables, pin map, build and flash steps, node planning):
 **[CUSTOM_FIRMWARE.md](CUSTOM_FIRMWARE.md)**
 
+Both branches are on **upstream v2.5.0** (upstream `main` from 2026-12-03, before JCMK tagged the
+release), built with esp32 core 3.3.13 like upstream CI.
+
+> [!IMPORTANT]
+> **Flash these builds with esptool or an SD card update, not with JCMK's web installer.** They use
+> their own partition table (`src/partitions.csv`): two 3.75 MB app slots on 8 MB flash instead of
+> stock's 1.875 MB. Stock v2.5.0 on core 3.3.13 has only 2.4 KB of app space left. The settings
+> partition stays at the same address, so saved settings are kept, and speed and boot time don't
+> change. Don't erase the boards: v2.5.0 won't create settings, so it stops on "Settings unavailable".
+> Details are in [CUSTOM_FIRMWARE.md](CUSTOM_FIRMWARE.md#0-flash-layout-both-branches).
+
 Files changed from upstream: `src/src.ino`, `src/configs.h`, `src/WiFiOps.cpp`, `src/WiFiOps.h`,
-`src/display.h`, `src/BatteryInterface.*` and `.vscode/tasks.json`. Use GitHub's *Compare* view against
+`src/Buffer.*`, `src/display.h`, `src/BatteryInterface.*`, `src/partitions.csv`,
+`tools/test_pager_integration.py` and `.vscode/tasks.json`. Use GitHub's *Compare* view against
 upstream `main` to see every line.
 
-**Tested on hardware:** the JCMK C5 as Solo, and 2× XIAO ESP32-C5 nodes feeding a JCMK C5 Core.
+**Tested on hardware:** the JCMK C5 as the Core of 10 XIAO ESP32-C5 nodes (v2.5.0), and as Solo on
+earlier versions.
 
 ### Credits
 

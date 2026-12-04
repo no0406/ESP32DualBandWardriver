@@ -4,17 +4,84 @@ This is a personal fork of [justcallmekoko/ESP32DualBandWardriver](https://githu
 All credit for the original firmware goes to Just Call Me Koko. The original MIT license and copyright
 notice in [LICENSE](LICENSE) still apply, and the changes here are released under the same license.
 
-Upstream is not modified. The custom work lives on two branches, each built on top of upstream `main`
-(both are currently on upstream v2.4.1):
+Upstream is not modified. The custom work lives on two branches, each built on top of upstream `main`.
+Both are currently on **upstream v2.5.0**: the version on upstream `main` from 2026-12-03, before
+JCMK tagged it as a release.
 
 | Branch | Hardware | Role | What it adds |
 |---|---|---|---|
-| [`jcmk-c5-custom`](https://github.com/no0406/ESP32DualBandWardriver/tree/jcmk-c5-custom) | JCMK C5 Wardriver (Waveshare ESP32-C5 on the JCMK C5 carrier) | SOLO (Core via settings) | Boot menu, charge-only mode, SOLO scan tuning, larger SD log buffer |
-| [`xiao-c5-node`](https://github.com/no0406/ESP32DualBandWardriver/tree/xiao-c5-node) | Seeed Studio XIAO ESP32-C5 | NODE | XIAO pin map, status LED, node WiFi forwarding fix |
+| [`jcmk-c5-custom`](https://github.com/no0406/ESP32DualBandWardriver/tree/jcmk-c5-custom) | JCMK C5 Wardriver (Waveshare ESP32-C5 on the JCMK C5 carrier) | Core (or Solo) | Boot menu, charge-only mode, SOLO scan tuning, 8 MB flash layout |
+| [`xiao-c5-node`](https://github.com/no0406/ESP32DualBandWardriver/tree/xiao-c5-node) | Seeed Studio XIAO ESP32-C5 | NODE | XIAO pin map, status LED, 8 MB flash layout |
 
 `main` on this fork is kept as a plain mirror of upstream `main`, so it can be synced without conflicts.
 
-Both branches are tested on hardware: the JCMK C5 as SOLO, and 2× XIAO ESP32-C5 as nodes feeding a JCMK C5 Core.
+**Tested on hardware (v2.5.0):**
+- The JCMK C5 runs as the Core with 10 XIAO ESP32-C5 nodes.
+- Each node was checked against the Core: it gets its channel assignment and receives delivery receipts.
+- The boot menu and the AP exit were checked on the device.
+- A drive with a GPS fix, where results are actually saved to the SD card, is next.
+
+---
+
+## 0. Flash layout (both branches)
+
+**These builds use their own partition table. Flash them with esptool or an SD card update, not with
+JCMK's web installer.**
+
+### Why
+
+Upstream v2.5.0 moved to esp32 core 3.3.13, which is about 70 KB bigger than 3.3.0. Built with the
+stock `min_spiffs` layout (two 1.875 MB app slots), stock v2.5.0 leaves only 2.4 KB free. The boot menu
+and charge screen need about 13 KB, and the XIAO node build has 2.4 KB left. So any custom change, and
+probably the next upstream update, would not fit.
+
+The boards have more flash than `min_spiffs` uses: the XIAO ESP32-C5 has 8 MB, and the JCMK C5 here
+reports 32 MB. `min_spiffs` is a 4 MB layout, so at least the top 4 MB was empty.
+
+### What changed
+
+`src/partitions.csv` replaces `min_spiffs`. The core uses a `partitions.csv` next to the sketch
+automatically.
+
+```
+          stock min_spiffs                     this fork (8 MB)
+0x000000  bootloader, table, nvs, otadata      same
+0x010000  app0     1.875 MB                    app0     3.75 MB
+0x1F0000  app1     1.875 MB                      "
+0x3D0000  spiffs   128 KB  (settings.json)     spiffs   128 KB   same address
+0x3F0000  coredump 64 KB                       coredump 64 KB    same address
+0x400000  (unused)                             app1     3.75 MB
+0x7C0000  (unused)                             256 KB spare
+```
+
+### Why this is safe
+
+- **Settings are kept.**
+  - `nvs` (WiFi credentials), `otadata`, `spiffs` (`settings.json`) and `coredump` are at exactly the
+    same addresses as in `min_spiffs`.
+  - Switching layouts never moves them. Going back to `min_spiffs` later is safe in the same way, as
+    long as the app is in app0.
+- **No performance cost.**
+  - Code runs from flash through the cache, so slot size doesn't change speed.
+  - The bootloader only checks the image itself, not the whole slot, so boot time is the same.
+  - Flash is erased as it's written, so SD card updates take the same time.
+  - RAM and PSRAM aren't affected.
+- **SD card updates still work.** The firmware asks the partition table where the other app slot is.
+- **Room to grow:** each slot has about 1.8 MB spare.
+
+### Don't erase these boards
+
+v2.5.0 never creates a settings file. If settings are missing, it stops on **"Settings unavailable /
+SPIFFS preserved"**, by design: upstream won't overwrite a damaged configuration. A full erase, a
+"Clean install" or `erase-flash` therefore leaves the board unable to start. Update by writing the
+app only, as shown below.
+
+### After a USB flash (XIAO)
+
+On the XIAOs, the reset esptool does after flashing can leave the chip in a ROM watchdog loop:
+`rst:0x7 (TG0_WDT_HPSYS)` repeating, with no bootloader output. Unplug USB (and any battery) for about
+5 s and plug it back in. It then boots normally. This happened on 9 of 10 XIAOs and on none of the
+JCMK flashes.
 
 ---
 
@@ -23,7 +90,8 @@ Both branches are tested on hardware: the JCMK C5 as SOLO, and 2× XIAO ESP32-C5
 ### Boot menu
 
 Stock firmware always tries the saved WiFi at boot, then falls back to a 60 s access point before it
-starts wardriving. This branch replaces that with a menu shown on every boot:
+starts wardriving. Upstream v2.5.0 lets you skip that with SELECT. This branch replaces it with a menu
+shown on every boot instead:
 
 ```
 == Boot Menu :) ==            15s
@@ -42,18 +110,27 @@ UP/DN:Move SEL:Choose
 | Option | Colour | What happens |
 |---|---|---|
 | 1. Start WDR now | Green | Skips the WiFi/AP admin phase entirely and starts wardriving straight away (scans begin once there is a GPS fix and an SD card). This is the default. |
-| 2. Join saved WiFi | Yellow | Joins the WiFi saved in settings and serves the web UI on the device's IP. Stays there until that WiFi is lost, then wardrives. If the join fails, "Failed to connect" stays on screen for 2 s and it goes straight to wardriving. |
+| 2. Join saved WiFi | Yellow | Joins the WiFi saved in settings and serves the web UI on the device's IP, for uploads and settings. Stays there until that WiFi is lost, then wardrives. If the join fails, "Failed to connect" stays on screen for 2 s and it goes straight to wardriving (stock would start the AP). |
 | 3. Start AP (60s) | Cyan | Starts the device's own access point for 60 s (SSID and password from settings). A client connecting opens the web UI; when it disconnects, wardriving starts. If no one connects within 60 s, wardriving starts anyway. |
 | 4. Charge only | Magenta | See below. Nothing scans. |
 
 **Exit option in the AP phase:** while the AP is up (option 3), the bottom line shows a green
-`> Exit and Start WDR now`. Pressing SELECT shuts the AP down and starts wardriving immediately, both
-while waiting for a client and while one is connected.
+`> Exit and Start WDR now`. Pressing SELECT shuts the AP down and starts wardriving, both while waiting
+for a client and while one is connected.
 
-**Serial commands (from upstream v2.4.1):** during options 2 and 3, typing `wardrive` on the serial
-console leaves the admin phase and starts wardriving, and `mode core` switches to Core mode (saved)
-and then starts. The AP name and password are set on the web page under Admin Access Point; the
-defaults are still `c5wardriver` / `c5wardriver`.
+- On v2.5.0 the press is caught by upstream's SELECT interrupt and checked every 10 ms, so a quick tap
+  is never missed, even while the WiFi driver or web server is busy.
+- The interrupt is armed only after the SELECT press that picked option 3 has been released, so that
+  press can't trigger the exit.
+- Option 2 has no button exit. It leaves when the WiFi drops, or on a serial command.
+- Upstream's "Press SELECT to exit admin" hint isn't used, because the green bar replaces it.
+
+**Serial commands:** during options 2 and 3, typing `wardrive` on the serial console leaves the admin
+phase and starts wardriving. `mode core` switches to Core mode and then starts. On v2.5.0 the switch
+uses upstream's safe settings commit, which writes a temporary file and keeps a `.role.bak` backup.
+
+The AP name and password are set on the web page under Admin Access Point. The defaults are still
+`c5wardriver` / `c5wardriver`.
 
 ### Charge-only mode (option 4)
 
@@ -76,6 +153,8 @@ SEL:Reboot to menu
 
 - Values refresh every 3 s and are also printed to serial as `Charge: 87% 4.12V`.
 - The screen stays on, dimmed to about 25% (`CHARGE_SCREEN_BRIGHTNESS 64` in `configs.h`, range 0–255).
+  The dimming uses `analogWrite()`, which links in the LEDC PWM driver, about 7 KB. That cost was one
+  reason for the bigger app slots.
 - SELECT reboots back to the boot menu.
 - The GPS module is still powered (the firmware can't switch it off).
 
@@ -86,7 +165,7 @@ the voltage reads a little high; unplugged and rested, about 4.1 V or more is fu
 ### SOLO scan tuning
 
 Only SOLO mode uses these values (`configs.h`). CORE does not scan WiFi itself, and nodes use their own
-timing.
+timing. Upstream v2.5.0 didn't change them.
 
 | Setting | Stock | This branch (v3) |
 |---|---|---|
@@ -105,21 +184,30 @@ Earlier steps that were tried along the way, each kept as its own commit:
 
 ### SD log buffer
 
-Wardrive lines are collected in two RAM buffers and written to the SD card once per main loop. Stock
-buffers are 2 KB each, so a single scan that finds about 35 or more new networks fills both, and the
-extra lines are dropped. Those networks still count on screen, but never reach the `.log` file.
+Wardrive lines are collected in two RAM buffers and written to the SD card from the main loop. On v2.4.1
+this branch raised `BUF_SIZE` from 2 KB to 8 KB, because a busy scan filled both buffers and the extra
+networks were counted on screen but never logged.
 
-- `BUF_SIZE` is 8 KB here, the same as ESP32 Marauder. With PSRAM enabled the buffers live in PSRAM.
-- If lines are still dropped, serial shows `[BUF] Buffer full, dropped N entries`.
-- Boot prints `Free heap: N bytes` (internal RAM) after "Initialization complete!".
-- Stock `setup()` allocated a second buffer pair over the first and leaked it; that line is removed.
+On v2.5.0, `BUF_SIZE` is **back to the stock 2 KB**:
+
+- The new Core write path copies both buffers into a crash-safe journal on the SD card
+  (`c5-delivery.wal`, 4 KB limit), and a compile-time check requires both buffers to fit in it.
+- Upstream now only marks a network as seen once its line was actually buffered. A dropped line is
+  logged the next time that network is seen.
+- Node results the Core can't take are refused with a reason code, and the node sends them again.
+
+The drop counter from this branch stays:
+
+- If lines are dropped, serial shows `[BUF] Buffer full, dropped N entries`.
+- It is printed from the main loop, because on the Core the SD writes run in a separate task.
+- Boot prints `Free heap: N bytes` after "Initialization complete!".
 
 ### Admin AP shown as "null"
 
 On a board upgraded from v2.3.2, option 3 showed `Starting AP: null` and the `c5wardriver` network
 never appeared. v2.4.0 added the AP name and password (`ap_ssid`, `ap_pass`) to the settings file, but
 the 4 KB settings parse buffer had no room left, so they were saved with no value. A missing value
-reads back as the text `null`, which became the AP name.
+reads back as the text `null`, which became the AP name. Upstream v2.5.0 still has this.
 
 - `SETTINGS_JSON_SIZE` is 8 KB here (stock 4 KB), so new settings get saved properly.
 - A saved name or password of `null` is treated as empty, so the AP falls back to `c5wardriver` /
@@ -131,19 +219,29 @@ reads back as the text `null`, which became the AP name.
   yellow and `ST77XX_RED` shows blue. `CYAN`, `YELLOW` and `RED` macros pick the value that shows the
   intended colour. Use them for any new coloured UI. Green, white and magenta are unaffected.
 - **`BatteryInterface`:** adds `getBatteryVoltage()` (−1 without a MAX17048) and `getChargeRate()`.
-- **`WiFiOps::begin()`** takes the boot menu choice (`BOOT_MODE_*` in `configs.h`) instead of a
-  `skip_admin` flag.
+- **`WiFiOps::begin()` and `runStartupAdmin()`** take the boot menu choice (`BOOT_MODE_*` in
+  `configs.h`) instead of a `skip_admin` flag.
+- **`tools/test_pager_integration.py`:** the "WiFi starts before GPS" check now looks for
+  `wifi_ops.begin(boot_mode)`.
 
 ### Build and flash
 
-arduino-cli with esp32 core 3.3.0 and NimBLE-Arduino 2.3.8 (the version upstream CI uses since v2.4.0):
+Upstream v2.5.0 CI uses **esp32 core 3.3.13** and **NimBLE-Arduino 2.5.2**. The other libraries are at
+the versions in `.github/workflows/wardriver_build_parallel.yml`. Keep this toolchain separate from any
+older one, because arduino-cli installs only one core version per data directory.
 
 ```
 arduino-cli compile --fqbn "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled,FlashSize=8M" ^
-  --build-property "compiler.cpp.extra_flags=-DC5_WARDRIVER" --output-dir build/jcmk src
+  --warnings none --build-property "compiler.cpp.extra_flags=-DC5_WARDRIVER" ^
+  --build-property "compiler.c.elf.extra_flags=-Wl,-zmuldefs" ^
+  --build-property "upload.maximum_size=3932160" --output-dir build/jcmk src
 ```
 
-USB flash with esptool. This keeps the saved settings (the settings partition is not written):
+`PartitionScheme=min_spiffs` only picks the starting point. `src/partitions.csv` replaces it, and
+`upload.maximum_size` raises the size check to the 3.75 MB slot.
+
+USB flash with esptool (5.0.0 used here). This keeps the saved settings, because the settings partition
+is not written:
 
 ```
 esptool --chip esp32c5 --port COMx --baud 921600 write-flash ^
@@ -151,18 +249,20 @@ esptool --chip esp32c5 --port COMx --baud 921600 write-flash ^
   0xe000 boot_app0.bin 0x10000 src.ino.bin
 ```
 
-`boot_app0.bin` is in the esp32 core at `tools/partitions/boot_app0.bin`. The stock SD-card update also
-works, as long as only one `.bin` is on the SD root.
+- `boot_app0.bin` is in the esp32 core at `tools/partitions/boot_app0.bin`.
+- The first flash onto a board that still has `min_spiffs` must include `src.ino.partitions.bin` at
+  0x8000, as above.
+- After that, the stock SD card update also works, as long as only one `.bin` is on the SD root.
 
-The role is read from saved settings, so the same build runs as SOLO or CORE; switch it from the
+The role is read from saved settings, so the same build runs as SOLO or CORE. Switch it from the
 on-device settings menu.
 
 ---
 
 ## 2. Seeed XIAO ESP32-C5 nodes (`xiao-c5-node`)
 
-Lets a bare XIAO ESP32-C5 act as a NODE for a JCMK C5 Core. The XIAO has no screen, SD, GPS or buttons;
-the Core does the logging and GPS tagging.
+Lets a bare XIAO ESP32-C5 act as a NODE for a JCMK C5 Core. The XIAO has no screen, SD card, GPS or
+buttons. The Core does the logging and GPS tagging.
 
 ### Hardware notes
 
@@ -188,7 +288,7 @@ SCK on 6 is battery sense. The `XIAO_C5` block in `configs.h` moves everything:
 | TFT backlight | 27 | 3 (MTDI pad, unconnected) |
 | UP / DOWN buttons | 9 / 8 | 0 (D1) / 25 (D2) |
 
-Nothing is fitted on those pins; they're just moved somewhere harmless. The buttons use pull-downs, so
+Nothing is fitted on those pins. They're just moved somewhere harmless. The buttons use pull-downs, so
 nothing floats.
 
 ### Status LED
@@ -200,49 +300,65 @@ nothing floats.
 
 ### Firmware changes
 
-- **Node WiFi forwarding fix (all node boards, not only XIAO).** Stock nodes delivered BLE to the Core
-  but almost no WiFi. WiFi results were sent as a burst of async ESP-NOW frames, and the next channel
-  change and scan started before they left the radio, so they were dropped. BLE got through because
-  those results go out one at a time. Each send now waits (up to 20 ms) for the ESP-NOW send callback.
 - **LED macros:** `LED_ON` / `LED_OFF` replace hard-coded `HIGH` / `LOW`, so active-low LEDs work.
 - **Serial wait capped at 3 s on the XIAO.** Native USB only reports "connected" once a host opens the
   port, so the stock `while (!Serial)` would hang forever on a power bank.
 - **Compile-time role:** with `#define NODE`, the run mode is forced to NODE and the admin AP wait is
   skipped, so a node starts on its own. `#define CORE` forces CORE.
-- **VS Code tasks** (`.vscode/tasks.json`): Build / Upload / Monitor for NODE and NODE (XIAO).
+- **VS Code tasks** (`.vscode/tasks.json`): Build / Upload / Monitor for NODE and NODE (XIAO), with the
+  v2.5.0 flags.
+- **The node WiFi forwarding fix has been dropped** in favour of upstream's own:
+  - Up to v2.4.1 this branch made each ESP-NOW send wait for its callback. Without that, a burst of
+    WiFi results was lost when the next channel change started.
+  - v2.5.0 counts every node send (`sendNodeFrame`) and waits for all of them to finish
+    (`waitNodeTransmits`, up to 250 ms) before changing channel, which covers the same problem.
 
-Notes for upstream v2.4.1:
+### What v2.5.0 changes for nodes
 
-- Upstream still doesn't have the send wait, so this branch keeps it. Frames go to the bound Core if one
-  is set, otherwise they are broadcast as before.
-- **Core binding** (Bound Core MAC) can't be set on the XIAO: the node build skips the admin web page.
-  XIAO nodes work with any Core on the ESP-NOW channel, as before.
-- A v2.4.1 Core sends a short receipt back for some records (meant for the WiFi Pineapple Pager). The
-  node doesn't use it and prints `NODE: RX unknown type 6`. That line is harmless.
+- **Delivery receipts:**
+  - Every WiFi/BLE result gets a session and sequence number, and the Core replies with a status.
+  - The node resends anything not acknowledged.
+  - On the node's serial log, `DELIVERY node ack ... status=2` means saved to SD. `status=4` means
+    refused because the Core has no GPS fix yet, which is normal indoors.
+- **One BLE node:** the Core picks one node to scan BLE (`control applied ... ble=1`). The others do
+  WiFi only.
+- **Start-up stagger:** each node waits a random 0.1–5 s before joining, so a cluster powered on together
+  doesn't flood the Core.
+- **Core binding** (Bound Core MAC) still can't be set on the XIAO, because the node build skips the
+  admin web page. XIAO nodes work with any Core on the ESP-NOW channel.
+- **Encryption** stays off. In `DELIVERY link ... secure=1`, `secure=1` only means no key exchange is
+  pending, and that is always the case with encryption off.
 
 ### Build and flash
 
 ```
 arduino-cli compile ^
   --fqbn "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled,FlashSize=8M,CDCOnBoot=cdc" ^
-  --build-property "compiler.cpp.extra_flags=-DC5_WARDRIVER -DXIAO_C5" ^
-  --output-dir build/node_xiao src
+  --warnings none --build-property "compiler.cpp.extra_flags=-DC5_WARDRIVER -DXIAO_C5" ^
+  --build-property "compiler.c.elf.extra_flags=-Wl,-zmuldefs" ^
+  --build-property "upload.maximum_size=3932160" --output-dir build/node_xiao src
 ```
 
-Use NimBLE-Arduino 2.3.8, as for the JCMK build. Or run the **Build + Upload + Monitor (XIAO)** task in VS Code. Flash one board at a time and check each
-one on the Core (node count goes up, WiFi count rises) before doing the next.
+Use the same toolchain as the JCMK build (core 3.3.13, NimBLE-Arduino 2.5.2). Or run the
+**Build + Upload + Monitor (XIAO)** task in VS Code.
+
+Flash one board at a time with the esptool command from section 1, then power-cycle it (see section 0).
+Check each one on the Core before doing the next: the node count should go up, and the node log should
+show `control applied`.
 
 ### How nodes and the Core work together
 
 - A node broadcasts a Core request at boot. The Core replies and hands it a channel range. On the Core,
   **SD Files → Nodes** lists each node's MAC suffix, channel range and seconds since it was last heard.
-- Node scan timing is fixed in the node firmware. The Core only hands out channel ranges; it does not
-  push dwell, bonus or BLE settings.
+- Node scan timing is fixed in the node firmware. The Core hands out channel ranges and BLE permission;
+  it does not push dwell or bonus settings.
 - The Core splits the 40 channels (2.4 GHz 1–14 and 5 GHz 36–177) into equal contiguous blocks, one per
   node. Up to 24 nodes.
-- The Core removes duplicates with a rolling list of the last 200 MACs, shared across all nodes, and only
-  counts results while it has a GPS fix. Parked, the count levels off because repeats are rejected; more
-  nodes help when moving, since channels get revisited faster.
+- **Duplicates:**
+  - The Core removes duplicates with a rolling list of recent MACs: 240 per radio on v2.5.0, 200 before.
+  - It only saves results while it has a GPS fix.
+  - Parked, the count levels off because repeats are rejected. More nodes help when moving, because
+    channels get revisited faster.
 - ESP-NOW encryption is off.
 
 Node counts that divide the 40 channels evenly:
@@ -256,8 +372,8 @@ Node counts that divide the 40 channels evenly:
 | 10 | 4 | ~1.1 s |
 | 20 | 2 | ~1.0 s |
 
-Uneven counts don't help: 12 nodes are no faster than 10. BLE is not split between nodes, so the Core's
-load grows with every node.
+Uneven counts don't help: 12 nodes are no faster than 10. The cluster here runs 10 nodes (4 channels
+each). Since v2.5.0 only one node scans BLE, so extra nodes add much less load on the Core than before.
 
 ---
 
@@ -283,5 +399,12 @@ git push origin xiao-c5-node
 Merging (not rebasing) keeps the pushed history intact, so no force-push is needed. The GitHub
 **Sync fork** button on `main` does the first step too.
 
-Files most likely to conflict when upstream changes: `src/configs.h`, `src/src.ino` and
-`WiFiOps::begin()` in `src/WiFiOps.cpp`.
+Before each merge:
+
+- **Check upstream CI's core and library versions** in `.github/workflows/wardriver_build_parallel.yml`.
+  v2.5.0 moved from core 3.3.0 to 3.3.13.
+- **Keep `src/partitions.csv`.** Check the build's "Sketch uses" line against the 3,932,160-byte
+  limit.
+
+Files most likely to conflict: `src/configs.h`, `src/src.ino`, `src/Buffer.cpp` and the startup admin
+code (`WiFiOps::begin()` / `runStartupAdmin()`) in `src/WiFiOps.cpp`.
