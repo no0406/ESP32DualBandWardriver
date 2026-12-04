@@ -1,6 +1,8 @@
 {
-  // NODE build/flash tasks (arduino-cli, esp32 core 3.3.0, same FQBN and flags as CI)
+  // NODE build/flash tasks (arduino-cli with esp32 core 3.3.13 and NimBLE-Arduino 2.5.2, as upstream v2.5.0 CI).
+  // src/partitions.csv is the 8 MB layout (3.75 MB app slots), so every build sets FlashSize=8M and the larger size limit.
   // Ctrl+Shift+P > "Tasks: Run Task" > pick one. "Build + Upload + Monitor" repeats the full cycle per node.
+  // After an upload, unplug the node (and its battery) for ~5 s once: the USB reset can leave it in a ROM reset loop.
   "version": "2.0.0",
   "tasks": [
     {
@@ -9,9 +11,11 @@
       "command": "arduino-cli",
       "args": [
         "compile",
-        "--fqbn", "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled",
+        "--fqbn", "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled,FlashSize=8M",
         "--warnings", "none",
         "--build-property", "compiler.cpp.extra_flags=-DC5_WARDRIVER",
+        "--build-property", "compiler.c.elf.extra_flags=-Wl,-zmuldefs",
+        "--build-property", "upload.maximum_size=3932160",
         "--output-dir", "${workspaceFolder}/build/node",
         "${workspaceFolder}/src"
       ],
@@ -25,7 +29,7 @@
       "args": [
         "upload",
         "-p", "${input:nodePort}",
-        "--fqbn", "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled",
+        "--fqbn", "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled,FlashSize=8M",
         "--input-dir", "${workspaceFolder}/build/node",
         "${workspaceFolder}/src"
       ],
@@ -56,6 +60,8 @@
         "--fqbn", "esp32:esp32:esp32c5:PartitionScheme=min_spiffs,PSRAM=enabled,FlashSize=8M,CDCOnBoot=cdc",
         "--warnings", "none",
         "--build-property", "compiler.cpp.extra_flags=-DC5_WARDRIVER -DXIAO_C5",
+        "--build-property", "compiler.c.elf.extra_flags=-Wl,-zmuldefs",
+        "--build-property", "upload.maximum_size=3932160",
         "--output-dir", "${workspaceFolder}/build/node_xiao",
         "${workspaceFolder}/src"
       ],

@@ -1,0 +1,12 @@
+# Custom layout for 8 MB flash (JCMK Core and XIAO C5 nodes, esp32 core 3.3.13).
+# nvs, otadata, spiffs (settings.json) and coredump keep the exact offsets of
+# the stock min_spiffs table, so settings survive switching between the two.
+# Only the app slots grow: app0 takes the old app0 + app1 area, and app1 moves
+# into the top 4 MB that min_spiffs leaves unused.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x3C0000,
+spiffs,   data, spiffs,  0x3D0000, 0x20000,
+coredump, data, coredump,0x3F0000, 0x10000,
+app1,     app,  ota_1,   0x400000, 0x3C0000,
