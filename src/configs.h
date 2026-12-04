@@ -30,7 +30,7 @@
 #endif
 
 //// Firmware info stuff
-#define FIRMWARE_VERSION "v2.4.1"
+#define FIRMWARE_VERSION "v2.5.0"
 
 //// Role stuff
 #define SOLO
@@ -144,7 +144,7 @@
 
 
 //// Buffer stuff
-#define BUF_SIZE 8 * 1024 // stock 2KB dropped lines when one scan found ~35+ new networks
+#define BUF_SIZE 2 * 1024 // stock; v2.5.0 Core journal (Delivery::Journal::MaxBytes 4096) must hold both buffers
 #define SNAP_LEN 2324
 
 
@@ -196,7 +196,9 @@
 
 
 ////WiFi stuff
-#define mac_history_len 200
+// Per radio. The two reference drives contained up to 230 distinct Wi-Fi
+// BSSIDs in 120 seconds. BLE churn stays within a separate fixed bank.
+#define mac_history_len 240
 #define CHANNEL_TIMER 80
 #define SOLO_SCAN_MIN_DWELL_MS 60  // v3 tuning (stock 80, v1/v2 45): shorter probe-response window
 #define SOLO_SCAN_MAX_DWELL_MS 80  // v3 tuning (stock 120, v1/v2 75): remain longer when an AP responds

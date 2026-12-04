@@ -1,5 +1,8 @@
+#include "RuntimeTiming.h"
+#include "BenchDiagnostics.h"
 #include "configs.h"
 #include "BatteryInterface.h"
+#include "BleFixTrial.h"
 #include "Buffer.h"
 #include "settings.h"
 #include "display.h"
@@ -10,6 +13,7 @@
 #include "utils.h"
 #include "ui.h"
 #include "logger.h"
+#include "freertos/semphr.h"
 #ifdef HAS_T_DONGLE_LED
   #include <APA102.h>
 #endif
@@ -224,6 +228,10 @@ void setup() {
   while (!Serial)
     delay(10);
 
+#if defined(C5_WARDRIVER) && !defined(C5_BENCH_MODE)
+  Serial.println("C5 Wardriver normal application");
+#endif
+
   // Do SPI stuff first
   sharedSPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);
 
@@ -245,18 +253,19 @@ void setup() {
   #endif
 
   // Load settings
-  settings.begin();
-
-  if (settings.getSettingType(SETTING_SANITY) == "") {
-    Logger::log(WARN_MSG, "Current settings format not supported. Installing new default settings...");
-    settings.createDefaultSettings(SPIFFS);
+#ifdef C5_BENCH_MODE
+  Bench::begin();
+#endif
+  if (!settings.begin()) {
+    Serial.println("SETTINGS HALTED: unable to load supported settings; SPIFFS left intact");
+    display.tft->println("Settings unavailable");
+    display.tft->println("SPIFFS preserved");
+    while (true) { delay(1000); }
   }
-  else {
-    Logger::log(GUD_MSG, "Current settings format supported");
-  }
+  Logger::log(GUD_MSG, "Current settings format supported");
 
-  // The global buffer already allocated in its constructor;
-  // reassigning a new Buffer() here leaked one buffer pair
+  if (!buffer.ensureAllocated())
+    Logger::log(WARN_MSG, "Insufficient memory for log buffers");
 
   // Init SD Card
   if(!sd_obj.initSD())
@@ -264,7 +273,9 @@ void setup() {
 
   // Check for firmware updates now
   Logger::log(STD_MSG, "Checking for firmware updates...");
+#ifndef C5_BENCH_MODE
   sd_obj.runUpdate();
+#endif
 
   // Enable SD debug logging if setting is on
   Logger::enableSDLog(settings.loadSetting<bool>(DEBUG_LOG_NAME));
@@ -284,17 +295,19 @@ void setup() {
   // On ESP32-C5, starting the GPS UART first can disrupt console input before a
   // serial `wardrive` or `mode core` bypass reaches WiFiOps::begin().
   // Init wifi and bluetooth
-  wifi_ops.begin(boot_mode);
+  const bool wifiPrepared = wifi_ops.begin(boot_mode);
 
   // Init GPS only after admin mode has exited.
+  BleFixTrial::begin(wifi_ops.run_mode == CORE_MODE && sd_obj.supported);
   gps.begin();
 
-  // Init UI
-  ui_obj.begin();
-
-  settings.printJsonSettings(settings.getSettingsString());
-
-  Logger::log(GUD_MSG, "Initialization complete!");
+  gps.main();
+  BleFixTrial::observeFix(gps.getFixStatus(), gps.getNumSats());
+  BleFixTrial::service();
+  if (wifiPrepared && wifi_ops.finishStartup())
+    Logger::log(GUD_MSG, "Initialization complete!");
+  else
+    Logger::log(WARN_MSG, "Collection initialization pending or failed; see mode status");
   Logger::log(STD_MSG, "Free heap: " + String(ESP.getFreeHeap()) + " bytes");
 
   #ifdef HAS_T_DONGLE_LED
@@ -303,18 +316,66 @@ void setup() {
   #endif
 }
 
+static void writeCoreBatch(void* completion) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    buffer.service();
+    xSemaphoreGive(static_cast<SemaphoreHandle_t>(completion));
+  }
+}
+
+static void serviceBufferedLogs(bool core) {
+  static TaskHandle_t writer = nullptr;
+  if (!core && writer) {
+    vTaskDelete(writer);
+    writer = nullptr;
+  }
+  if (!core || !buffer.reliableIoDue()) {
+    buffer.service();
+    return;
+  }
+  static StaticSemaphore_t storage;
+  static SemaphoreHandle_t finished = xSemaphoreCreateBinaryStatic(&storage);
+  if (!writer && xTaskCreate(writeCoreBatch, "coreSD", 5120, finished, 1, &writer) != pdPASS) {
+    buffer.service();
+    return;
+  }
+  // Only the writer touches the buffer or SPI until this completion is taken.
+  xTaskNotifyGive(writer);
+  while (xSemaphoreTake(finished, 1) != pdTRUE)
+    wifi_ops.serviceCoreRepliesDuringWrite();
+#ifdef C5_BENCH_MODE
+  static UBaseType_t previousFree = UINT32_MAX;
+  const UBaseType_t freeStack = uxTaskGetStackHighWaterMark(writer);
+  if (freeStack < previousFree) {
+    previousFree = freeStack;
+    Serial.printf("BENCH Core SD worker minimum free stack=%u\n", unsigned(freeStack));
+  }
+#endif
+}
+
 void loop() {
   // Take current time of this loop for functions
   uint32_t currentTime = millis();
 
+  const bool measureCore = wifi_ops.run_mode == CORE_MODE;
+  if (measureCore) RuntimeTiming::report(currentTime);
+  RuntimeTiming::Scope loopTiming(RuntimeTiming::Loop, measureCore);
+
   // Refresh all functions
-  wifi_ops.main(currentTime, ui_obj.stat_display_mode == SD_FILES);
-  settings.main(currentTime);
-  battery.main(currentTime);
-  gps.main();
-  sd_obj.main();
-  buffer.save();
-  ui_obj.main(currentTime);
+  { RuntimeTiming::Scope timing(RuntimeTiming::Wifi, measureCore); wifi_ops.main(currentTime, ui_obj.stat_display_mode == SD_FILES); }
+  { RuntimeTiming::Scope timing(RuntimeTiming::Settings, measureCore); settings.main(currentTime); }
+  { RuntimeTiming::Scope timing(RuntimeTiming::Battery, measureCore); battery.main(currentTime); }
+  { RuntimeTiming::Scope timing(RuntimeTiming::Gps, measureCore); gps.main(); }
+  BleFixTrial::observeFix(gps.getFixStatus(), gps.getNumSats());
+  BleFixTrial::service();
+  { RuntimeTiming::Scope timing(RuntimeTiming::Sd, measureCore); sd_obj.main(); }
+  { RuntimeTiming::Scope timing(RuntimeTiming::Buffer, measureCore); serviceBufferedLogs(wifi_ops.run_mode == CORE_MODE); }
+  // Report lines the SD buffer had to drop (counted in Buffer::add)
+  if (const uint32_t dropped = buffer.takeDropped())
+    Logger::log(WARN_MSG, "[BUF] Buffer full, dropped " + String(dropped) + " entries");
+  { RuntimeTiming::Scope timing(RuntimeTiming::Ui, measureCore); ui_obj.main(currentTime); }
+  { RuntimeTiming::Scope timing(RuntimeTiming::Bench, measureCore); Bench::poll(currentTime); }
 
   // Solo or Core modes
   if ((gps.getFixStatus()) && (sd_obj.supported) && (ui_obj.stat_display_mode != SD_FILES))
