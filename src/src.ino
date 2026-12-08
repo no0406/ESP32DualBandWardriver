@@ -143,6 +143,8 @@ uint8_t runBootMenu() {
       display.tft->print(secs_str);
     }
 
+    gps.main(); // keep reading the GPS while the menu waits
+
     delay(20);
   }
 
@@ -218,6 +220,8 @@ void runChargeMode() {
       Logger::log(STD_MSG, "Charge: " + level + " " + volt_str);
     }
 
+    gps.main(); // the GPS keeps working towards a fix while charging
+
     delay(20);
   }
 }
@@ -286,20 +290,20 @@ void setup() {
 
   ui_obj.begin();
 
+  // Start the GPS before the boot menu so it works towards a fix during the
+  // menu, charge mode and the WiFi/AP window. This board's console is the CH343
+  // on UART0 and the GPS uses GPIO13/14, so the console is not affected.
+  gps.begin();
+
   uint8_t boot_mode = runBootMenu();
 
   if (boot_mode == BOOT_MODE_CHARGE)
     runChargeMode(); // never returns
 
-  // Keep the USB serial console available throughout the blocking admin window.
-  // On ESP32-C5, starting the GPS UART first can disrupt console input before a
-  // serial `wardrive` or `mode core` bypass reaches WiFiOps::begin().
-  // Init wifi and bluetooth
+  // Init wifi and bluetooth (the GPS is already running, see above)
   const bool wifiPrepared = wifi_ops.begin(boot_mode);
 
-  // Init GPS only after admin mode has exited.
   BleFixTrial::begin(wifi_ops.run_mode == CORE_MODE && sd_obj.supported);
-  gps.begin();
 
   gps.main();
   BleFixTrial::observeFix(gps.getFixStatus(), gps.getNumSats());

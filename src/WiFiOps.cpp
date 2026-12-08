@@ -4835,6 +4835,7 @@ bool WiFiOps::monitorAP(unsigned long timeoutMs) {
   while (millis() - start < timeoutMs) {
     if (adminSelectPressed) return false;
     this->showCountdown();
+    gps.main();
     delay(10);
     if (WiFi.softAPgetStationNum() > 0) {
       Logger::log(GUD_MSG, "Client connected.");
@@ -4915,6 +4916,7 @@ void WiFiOps::runStartupAdmin(uint8_t boot_mode) {
       display.tft->print("Client connected");
       while (serving && !adminSelectPressed) {
         server.handleClient();
+        gps.main();
         AdminSerialAction action = pollAdminSerialAction();
         if (action != AdminSerialAction::NONE) {
           if (action == AdminSerialAction::CORE) {
@@ -4938,6 +4940,7 @@ void WiFiOps::runStartupAdmin(uint8_t boot_mode) {
     while (serving) {
       server.handleClient();
       battery.main(millis());
+      gps.main();
       AdminSerialAction action = pollAdminSerialAction();
       if (action != AdminSerialAction::NONE) {
         if (action == AdminSerialAction::CORE) {

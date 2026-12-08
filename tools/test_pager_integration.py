@@ -39,7 +39,9 @@ def main() -> None:
     assert service.index("if (completion && coreTx.active())") < service.index("esp_now_del_peer(frame->destination)")
     assert service.index("esp_now_del_peer(frame->destination)") < service.index("coreTx.complete(")
     assert "coreTxCompletion.store(completion" in service  # Cleanup failure retains ownership.
-    assert SKETCH.index("wifi_ops.begin(boot_mode)") < SKETCH.index("gps.begin()")
+    # jcmk-c5-custom starts the GPS before the boot menu. The JCMK console is the CH343 on
+    # UART0 and the GPS is on GPIO13/14, so the serial bypass is unaffected.
+    assert SKETCH.index("gps.begin()") < SKETCH.index("boot_mode = runBootMenu()") < SKETCH.index("wifi_ops.begin(boot_mode)")
 
 
 if __name__ == "__main__":
