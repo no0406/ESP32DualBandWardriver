@@ -5,8 +5,10 @@ All credit for the original firmware goes to Just Call Me Koko. The original MIT
 notice in [LICENSE](LICENSE) still apply, and the changes here are released under the same license.
 
 Upstream is not modified. The custom work lives on two branches, each built on top of upstream `main`.
-Both are currently on **upstream v2.5.0**: the version on upstream `main` from 2026-12-03, before
-JCMK tagged it as a release.
+- **`jcmk-c5-custom` (Core) is on upstream v2.5.1**, tagged 2026-12-07.
+- **`xiao-c5-node` stays on upstream v2.5.0** (upstream `main` from 2026-12-03). v2.5.1 only adds upload,
+  display and first-boot settings fixes, which a configured node doesn't use, so the nodes weren't
+  reflashed.
 
 | Branch | Hardware | Role | What it adds |
 |---|---|---|---|
@@ -15,11 +17,16 @@ JCMK tagged it as a release.
 
 `main` on this fork is kept as a plain mirror of upstream `main`, so it can be synced without conflicts.
 
-**Tested on hardware (v2.5.0):**
+**Tested on hardware:**
 - The JCMK C5 runs as the Core with 10 XIAO ESP32-C5 nodes.
 - Each node was checked against the Core: it gets its channel assignment and receives delivery receipts.
 - The boot menu and the AP exit were checked on the device.
-- A drive with a GPS fix, where results are actually saved to the SD card, is next.
+- **First road drive (2026-12-05, 40 min, v2.5.0):**
+  - Every result the Core received was saved to the SD card: 12,531 saved, none rejected.
+  - All 10 nodes stayed connected.
+- **v2.5.1 Core:**
+  - Boots, starts the GPS before the boot menu, and runs as Core.
+  - Not yet road-tested.
 
 ---
 
@@ -72,9 +79,15 @@ automatically.
 ### Don't erase these boards
 
 v2.5.0 never creates a settings file. If settings are missing, it stops on **"Settings unavailable /
-SPIFFS preserved"**, by design: upstream won't overwrite a damaged configuration. A full erase, a
-"Clean install" or `erase-flash` therefore leaves the board unable to start. Update by writing the
-app only, as shown below.
+SPIFFS preserved"**, by design: upstream won't overwrite a damaged configuration.
+
+- **XIAO branch (v2.5.0):** a full erase, a "Clean install" or `erase-flash` still leaves the board
+  unable to start.
+- **Core branch (v2.5.1):** upstream v2.5.1 writes factory settings when the settings partition is
+  completely blank. An erased JCMK now starts, but the role, WiFi and upload keys would all need
+  setting again.
+
+Either way, update by writing the app only, as shown below.
 
 ### After a USB flash (XIAO)
 
@@ -125,6 +138,16 @@ for a client and while one is connected.
 - Option 2 has no button exit. It leaves when the WiFi drops, or on a serial command.
 - Upstream's "Press SELECT to exit admin" hint isn't used, because the green bar replaces it.
 
+**GPS starts before the menu.**
+- Upstream starts the GPS only after the admin phase. This branch starts it before the boot menu.
+- It keeps reading the GPS in the menu, in charge-only mode, and during options 2 and 3, so the GPS works
+  towards a fix the whole time.
+- The GPS reset sent at start-up (`$PSTMSRR`) now comes at power-on, instead of after the menu has used
+  up time.
+- Upstream waits because on some C5 boards the GPS UART can disrupt serial console input. On the JCMK
+  the console is the CH343 on UART0 and the GPS is on GPIO13/14, so that doesn't apply.
+- The menu appears about 1 s later, because the GPS start waits 1 s.
+
 **Serial commands:** during options 2 and 3, typing `wardrive` on the serial console leaves the admin
 phase and starts wardriving. `mode core` switches to Core mode and then starts. On v2.5.0 the switch
 uses upstream's safe settings commit, which writes a temporary file and keeps a `.role.bak` backup.
@@ -156,7 +179,8 @@ SEL:Reboot to menu
   The dimming uses `analogWrite()`, which links in the LEDC PWM driver, about 7 KB. That cost was one
   reason for the bigger app slots.
 - SELECT reboots back to the boot menu.
-- The GPS module is still powered (the firmware can't switch it off).
+- The GPS stays powered (the firmware can't switch it off). It is still read, so it keeps working
+  towards a fix.
 
 **Reading it:** the % estimate can be misleading on some USB-A chargers, so go by the voltage and the
 rate. Around 4.15–4.20 V with the rate near 0 means the charger has finished. While current is flowing
@@ -221,8 +245,8 @@ reads back as the text `null`, which became the AP name. Upstream v2.5.0 still h
 - **`BatteryInterface`:** adds `getBatteryVoltage()` (−1 without a MAX17048) and `getChargeRate()`.
 - **`WiFiOps::begin()` and `runStartupAdmin()`** take the boot menu choice (`BOOT_MODE_*` in
   `configs.h`) instead of a `skip_admin` flag.
-- **`tools/test_pager_integration.py`:** the "WiFi starts before GPS" check now looks for
-  `wifi_ops.begin(boot_mode)`.
+- **`tools/test_pager_integration.py`:** the start-order check now expects the GPS to start before
+  the boot menu, and the boot menu before `wifi_ops.begin(boot_mode)`.
 
 ### Build and flash
 
