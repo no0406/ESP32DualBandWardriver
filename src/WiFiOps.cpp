@@ -3738,7 +3738,7 @@ void WiFiOps::debugAdmissionTest(fs::FS& storage) {
 #endif
 
 bool WiFiOps::startLog(String file_name) {
-  // Build WiGLE-convention filename: wigle-YYYY-MM-DDTHHMMSS+0000.log
+  // Build WiGLE-style filename: wigle-YYYY-MM-DDTHHMMSS_0000_N.log (UTC)
   // Falls back to base file_name if GPS has no fix yet
   String timestamped_name = file_name;
   if (gps.getFixStatus()) {
@@ -3762,7 +3762,8 @@ bool WiFiOps::startLog(String file_name) {
       int mi = dt.substring(c1 + 1, dt.indexOf(':', c1 + 1)).toInt();
       int c2 = dt.indexOf(':', c1 + 1);
       int s  = dt.substring(c2 + 1).toInt();
-      snprintf(fname, sizeof(fname), "wigle-%04d-%02d-%02dT%02d%02d%02d+0000",
+      // '_' instead of WiGLE's "+0000": '+' breaks web links and some tools.
+      snprintf(fname, sizeof(fname), "wigle-%04d-%02d-%02dT%02d%02d%02d_0000",
                y, mo, d, h, mi, s);
       timestamped_name = String(fname);
     }
@@ -4301,6 +4302,25 @@ bool WiFiOps::checkAuth() {
   return false;
 }
 
+// Percent-encode a file name for a query string. WebServer decodes '+' as a
+// space, so a raw "wigle-...+0000_0.log" link asked for a file that is not there.
+static String urlEncodeQuery(const String& value) {
+  static const char hex[] = "0123456789ABCDEF";
+  String out;
+  out.reserve(value.length() + 8);
+  for (size_t i = 0; i < value.length(); ++i) {
+    const uint8_t c = uint8_t(value[i]);
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += char(c);
+    } else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 0x0F];
+    }
+  }
+  return out;
+}
+
 void WiFiOps::serveConfigPage() {
 
   // ---- GET / : main config page ----
@@ -4442,31 +4462,32 @@ void WiFiOps::serveConfigPage() {
             bool wigleDone = SD.exists("/" + filename + ".wigle");
             bool wdgDone   = SD.exists("/" + filename + ".wdg");
 
-            html += "<a href=\"/download?file=" + filename + "\">" + filename + "</a> ";
+            const String fileQuery = urlEncodeQuery(filename);
+            html += "<a href=\"/download?file=" + fileQuery + "\">" + filename + "</a> ";
             html += String(file.size()) + " B";
 
             if (this->connected_as_client) {
               // Upload links with per-service status
               if (!wigleDone)
-                html += " | <a href=\"/upload?file=" + filename + "&svc=wigle\">Upload WiGLE</a>";
+                html += " | <a href=\"/upload?file=" + fileQuery + "&svc=wigle\">Upload WiGLE</a>";
               else
                 html += " | <em>WiGLE&check;</em>";
 
               if (!wdgDone)
-                html += " | <a href=\"/upload?file=" + filename + "&svc=wdg\">Upload WDG</a>";
+                html += " | <a href=\"/upload?file=" + fileQuery + "&svc=wdg\">Upload WDG</a>";
               else
                 html += " | <em>WDG&check;</em>";
 
               // Retry link if either failed
               if (wigleDone && wdgDone)
-                html += " | <a href=\"/upload?file=" + filename + "&svc=both&retry=1\">Retry All</a>";
+                html += " | <a href=\"/upload?file=" + fileQuery + "&svc=both&retry=1\">Retry All</a>";
               else if (!wigleDone || !wdgDone)
-                html += " | <a href=\"/upload?file=" + filename + "&svc=both\">Upload Both</a>";
+                html += " | <a href=\"/upload?file=" + fileQuery + "&svc=both\">Upload Both</a>";
             }
             html += "<br>";
           } else if (!filename.endsWith(".wigle") && !filename.endsWith(".wdg")) {
             // Show non-log, non-sidecar files for download only
-            html += "<a href=\"/download?file=" + filename + "\">" + filename + "</a> ";
+            html += "<a href=\"/download?file=" + urlEncodeQuery(filename) + "\">" + filename + "</a> ";
             html += String(file.size()) + " B<br>";
           }
         }

@@ -8,6 +8,7 @@ int main() {
   assert(BenchFixture::logPath("/wardrive_117.log"));
   assert(BenchFixture::logPath("/wigle-20261124_3.log"));
   assert(BenchFixture::logPath("/wigle-2026-11-24T075500+0000_3.log"));
+  assert(BenchFixture::logPath("/wigle-2026-11-24T075500_0000_3.log"));
   assert(!BenchFixture::logPath("/.log") && !BenchFixture::logPath("/../settings.log"));
   assert(!BenchFixture::logPath("/folder/test.log") && !BenchFixture::logPath("/wardrive_117.bin"));
   Delivery::Frame f; f.id={1,1};

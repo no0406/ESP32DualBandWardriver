@@ -237,6 +237,19 @@ reads back as the text `null`, which became the AP name. Upstream v2.5.0 still h
 - A saved name or password of `null` is treated as empty, so the AP falls back to `c5wardriver` /
   `c5wardriver` and saves it. Fresh boards were never affected.
 
+### Log file names and web links
+
+Upstream names a log opened with a GPS fix `wigle-YYYY-MM-DDTHHMMSS+0000_N.log`. The web admin put
+that name into its Download and Upload links without escaping it, and the web server reads `+` as a
+space, so those links asked for a file that does not exist. Files named `wardrive_N.log` (opened
+before a fix) were not affected.
+
+- New logs are named `wigle-YYYY-MM-DDTHHMMSS_0000_N.log`, with `_` in place of `+`. The time is UTC.
+- The web admin escapes every file name in its links, so older `+` files on the card download and
+  upload too.
+- A drive can span several files: the Core starts a new file every 10,000 entries (WiFi and BLE
+  together), and the first file is `wardrive_N.log` if the GPS had no fix yet. Upload all of them.
+
 ### Smaller changes
 
 - **Panel colour macros (`display.h`):** the JCMK panel swaps red and blue, so `ST77XX_CYAN` shows
