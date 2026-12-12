@@ -134,6 +134,8 @@ class WiFiOps
     uint32_t roleRequestStartedAt = 0, roleRequestLastAt = 0;
     void serviceRoleRequest();
     String uploadResult[2];
+    String uploadReceipt;
+    uint32_t rateLimitUntil[2]{};
     bool sendCsvUpload(const String& path, bool wigle);
     bool runCsvUpload(const String& path, bool wigle);
 
@@ -156,7 +158,6 @@ class WiFiOps
     String wigle_user = "";
     String wigle_token = "";
 
-    bool connected_as_client = false;
 
     uint8_t current_scan_mode;
     uint32_t init_time;
@@ -222,11 +223,13 @@ class WiFiOps
     uint32_t dock_fail_time        = 0;
     uint32_t dock_last_scan_time   = 0;
     int      dock_depart_count     = 0;
-    uint32_t geo_passive_scan_time = 0; // for geofence-paused trigger scans
-    uint32_t standby_scan_time     = 0; // for periodic K1T scan in standby (no GPS)
-    bool     dock_webui_only       = false; // true = Tier 1 (web UI only, no GPS fix)
-
-    bool scanForTriggerSSID();    // synchronous passive scan for trigger SSID
+    uint32_t dock_connect_started = 0;
+    uint8_t dock_misses_needed = 0;
+    bool watch_dock_return = false;
+    bool dock_scan_pending = false;
+    bool dockSearchAllowed(uint32_t now) const { return !dock_depart_time || now - dock_depart_time >= 60000; }
+    int pollDockScan(uint32_t now, uint32_t interval);
+    void pollDockConnection();
     void runDockMode(uint32_t currentTime);
     void handleDockConnecting();
     void handleDockUploading();
@@ -257,6 +260,7 @@ class WiFiOps
     uint32_t last_web_client_activity;
     uint32_t last_timer;
     bool use_encryption = false;
+    void skipDockWait(uint32_t now, bool select);
     bool isDocked() { return dock_state != DOCK_STATE_NONE; }
     uint8_t getNodeCount() { return getActiveNodeCount(); }
     bool getNodeStatus(uint8_t active_index, NodeStatus& status);
@@ -291,9 +295,10 @@ class WiFiOps
     bool initBLE();
     void initWiFi(bool set_country = false);
     bool deinitBLE();
-    void deinitWiFi();
     bool tryConnectToWiFi(unsigned long timeoutMs = STATION_CONNECT_TIMEOUT);
-    //bool backendUpload(String filePath, uint8_t upload_type = WIGLE_UPLOAD);
+    bool beginManualUpload();
+    void endManualUpload();
+    //bool backendUpload(String filePath, uint8_t upload_type = WIGLE_UPLOAD, bool* paused = nullptr);
     bool wigleUpload(String filePath);
 
 
@@ -301,14 +306,13 @@ class WiFiOps
     // Chunk 3: WDG Wars upload + sidecar tracking system
     // --------------------------------------------------------
     bool wdgwarsUpload(String filePath);       // upload one file to WDG Wars
-    bool sidecarExists(String filePath,
-                       String service);        // check .wigle / .wdg sidecar
-    void writeSidecar(String filePath,
-                      String service);         // write sidecar on success
+    enum class UploadMark { Missing, Matches, Legacy };
+    UploadMark readUploadMark(const String& path, const char* service, const String& signature);
+    bool writeSidecar(const String& path, const char* service, const String& signature);
     bool uploadFile(String filePath,
                     bool retry = false,
-                    uint8_t upload_type = WIGLE_UPLOAD);       // upload to both services (sidecar-aware)
-    void uploadAllPending();                   // scan SD and upload all files missing sidecars
+                    uint8_t upload_type = WIGLE_UPLOAD, bool* paused = nullptr);       // upload to both services (sidecar-aware)
+    void uploadAllPending(uint8_t service = BOTH_UPLOAD, bool menuFilesOnly = false);                   // scan SD and upload all files missing sidecars
     void setCurrentScanMode(uint8_t scan_mode);
     uint8_t getCurrentScanMode();
     void setTotalNetCount(uint32_t count);

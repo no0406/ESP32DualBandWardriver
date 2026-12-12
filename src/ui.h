@@ -69,7 +69,6 @@ class UI {
 
     uint32_t init_time;
     uint32_t lastUpdateTime         = 0;
-    uint32_t last_mode_change_ms    = 0; // debounce rapid button pushes
     uint8_t  last_stat_display_mode = 255; // forces clear on first draw
 
     // Incognito countdown state
@@ -98,6 +97,7 @@ class UI {
     uint32_t sdMenuStarted = 0, sdMenuMaxStep = 0;
     unsigned sdMenuFiles = 0;
     void serviceSDFileMenu();
+    void uploadLogs(uint8_t service, bool allFiles, bool retry = false);
     void setupSDFileList();
     void buildSDFileMenu();
     void buildNodesMenu(bool preserve_selection = false);

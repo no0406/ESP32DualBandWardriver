@@ -153,6 +153,8 @@ void UI::begin() {
           Logger::log(STD_MSG, "Removed file: " + sd_obj.sd_files->get(i));
           sd_obj.removeFile("/" + sd_obj.sd_files->get(i) + ".wdg");
           sd_obj.removeFile("/" + sd_obj.sd_files->get(i) + ".wigle");
+          sd_obj.removeFile("/" + sd_obj.sd_files->get(i) + ".wigle.pending");
+          sd_obj.removeFile("/" + sd_obj.sd_files->get(i) + ".wdg.pending");
         }
         else {
           Logger::log(WARN_MSG, "Could not remove file: " + sd_obj.sd_files->get(i));
@@ -174,57 +176,16 @@ void UI::begin() {
   this->addNodes(&upload_all_menu, "Back", ST77XX_WHITE, NULL, 0, [this]() {
     this->current_menu = upload_all_menu.parentMenu;
   });
-  this->addNodes(&upload_all_menu, "WiGLE", ST77XX_WHITE, NULL, 0, [this]() {
-    this->setupSDFileList();
-    if (wifi_ops.tryConnectToWiFi()) {
-      delay(1000);
-      for (int i = 0; i < sd_obj.sd_files->size(); i++) {
-        if (sd_obj.sd_files->get(i).startsWith("wardrive_") || sd_obj.sd_files->get(i).startsWith("wigle-")) {
-          Logger::log(STD_MSG, "Uploading " + sd_obj.sd_files->get(i) + "...");
-          wifi_ops.uploadFile("/" + sd_obj.sd_files->get(i), true, WIGLE_UPLOAD);
-        }
-      }
-    }
-    wifi_ops.deinitWiFi();
-    delay(10);
-    wifi_ops.initWiFi();
-    delay(2000);
-    this->current_menu = upload_all_menu.parentMenu;
-  });
-  this->addNodes(&upload_all_menu, "WDGWars", ST77XX_WHITE, NULL, 0, [this]() {
-    this->setupSDFileList();
-    if (wifi_ops.tryConnectToWiFi()) {
-      delay(1000);
-      for (int i = 0; i < sd_obj.sd_files->size(); i++) {
-        if (sd_obj.sd_files->get(i).startsWith("wardrive_") || sd_obj.sd_files->get(i).startsWith("wigle-")) {
-          Logger::log(STD_MSG, "Uploading " + sd_obj.sd_files->get(i) + "...");
-          wifi_ops.uploadFile("/" + sd_obj.sd_files->get(i), true, WDG_UPLOAD);
-        }
-      }
-    }
-    wifi_ops.deinitWiFi();
-    delay(10);
-    wifi_ops.initWiFi();
-    delay(2000);
-    this->current_menu = upload_all_menu.parentMenu;
-  });
-  this->addNodes(&upload_all_menu, "Both", ST77XX_WHITE, NULL, 0, [this]() {
-    this->setupSDFileList();
-    if (wifi_ops.tryConnectToWiFi()) {
-      delay(1000);
-      for (int i = 0; i < sd_obj.sd_files->size(); i++) {
-        if (sd_obj.sd_files->get(i).startsWith("wardrive_") || sd_obj.sd_files->get(i).startsWith("wigle-")) {
-          Logger::log(STD_MSG, "Uploading " + sd_obj.sd_files->get(i) + "...");
-          wifi_ops.uploadFile("/" + sd_obj.sd_files->get(i), false, BOTH_UPLOAD);
-        }
-      }
-    }
-    wifi_ops.deinitWiFi();
-    delay(10);
-    wifi_ops.initWiFi();
-    delay(2000);
-    this->current_menu = upload_all_menu.parentMenu;
-  });
+  auto addUpload = [this](const char* label, uint8_t service, bool all, bool resend = false) {
+    Menu* menu = all ? &upload_all_menu : &upload_menu;
+    addNodes(menu, label, ST77XX_WHITE, NULL, 0, [this, service, all, resend]() {
+      uploadLogs(service, all, resend);
+      current_menu = all ? upload_all_menu.parentMenu : upload_menu.parentMenu;
+    });
+  };
+  addUpload("WiGLE", WIGLE_UPLOAD, true);
+  addUpload("WDGWars", WDG_UPLOAD, true);
+  addUpload("Both", BOTH_UPLOAD, true);
 
   this->addNodes(&action_menu, "Back", ST77XX_WHITE, NULL, 0, [this]() {
     this->current_menu = action_menu.parentMenu;
@@ -240,6 +201,10 @@ void UI::begin() {
       buffer.setFileName("");
 
     if (sd_obj.removeFile("/" + sd_obj.selected_file_name)) {
+      sd_obj.removeFile("/" + sd_obj.selected_file_name + ".wdg");
+      sd_obj.removeFile("/" + sd_obj.selected_file_name + ".wigle");
+      sd_obj.removeFile("/" + sd_obj.selected_file_name + ".wigle.pending");
+      sd_obj.removeFile("/" + sd_obj.selected_file_name + ".wdg.pending");
       Logger::log(STD_MSG, "Removed file: " + sd_obj.selected_file_name);
       display.clearScreen();
       display.drawCenteredText("File removed", true);
@@ -257,39 +222,11 @@ void UI::begin() {
   this->addNodes(&upload_menu, "Back", ST77XX_WHITE, NULL, 0, [this]() {
     this->current_menu = upload_menu.parentMenu;
   });
-  this->addNodes(&upload_menu, "WiGLE", ST77XX_WHITE, NULL, 0, [this]() {
-    if (wifi_ops.tryConnectToWiFi()) {
-      delay(1000);
-      wifi_ops.uploadFile("/" + sd_obj.selected_file_name, true, WIGLE_UPLOAD);
-    }
-    wifi_ops.deinitWiFi();
-    delay(10);
-    wifi_ops.initWiFi();
-    delay(2000);
-    this->current_menu = upload_menu.parentMenu;
-  });
-  this->addNodes(&upload_menu, "WDGWars", ST77XX_WHITE, NULL, 0, [this]() {
-    if (wifi_ops.tryConnectToWiFi()) {
-      delay(1000);
-      wifi_ops.uploadFile("/" + sd_obj.selected_file_name, true, WDG_UPLOAD);
-    }
-    wifi_ops.deinitWiFi();
-    delay(10);
-    wifi_ops.initWiFi();
-    delay(2000);
-    this->current_menu = upload_menu.parentMenu;
-  });
-  this->addNodes(&upload_menu, "Both", ST77XX_WHITE, NULL, 0, [this]() {
-    if (wifi_ops.tryConnectToWiFi()) {
-      delay(1000);
-      wifi_ops.uploadFile("/" + sd_obj.selected_file_name, false, BOTH_UPLOAD);
-    }
-    wifi_ops.deinitWiFi();
-    delay(10);
-    wifi_ops.initWiFi();
-    delay(2000);
-    this->current_menu = upload_menu.parentMenu;
-  });
+  addUpload("WiGLE", WIGLE_UPLOAD, false);
+  addUpload("WDGWars", WDG_UPLOAD, false);
+  addUpload("Both", BOTH_UPLOAD, false);
+  addUpload("Resend WiGLE", WIGLE_UPLOAD, false, true);
+  addUpload("Resend WDG", WDG_UPLOAD, false, true);
 
   // Mode Menu
   this->addNodes(&mode_menu, "Back", ST77XX_WHITE, NULL, 0, [this]() {
@@ -355,13 +292,14 @@ void UI::printBatteryLevel(int8_t batteryLevel) {
 // Resets incognito state, restores backlight, forces redraw
 // ============================================================
 void UI::setDisplayMode(uint8_t new_mode) {
+  // A tap on the previous screen must never select a file or confirm deletion.
+  if (new_mode == SD_FILES || stat_display_mode == SD_FILES) Switches::discardPresses();
   if (this->incognito_counting) {
     this->incognito_counting = false;
     display.ctrlBacklight(true);
   }
   this->stat_display_mode      = new_mode;
   this->last_stat_display_mode = 255;
-  this->last_mode_change_ms    = millis();
   this->lastUpdateTime         = 0;
   if (new_mode == CHANNEL_POPULARITY) {
     this->popularity_page = 0;
@@ -649,33 +587,24 @@ void UI::updateStats(uint32_t currentTime, uint32_t wifiCount, uint32_t count2g4
     display.tft->println("Status: SCANNING ");
 
   if (sd_obj.supported)
-    display.tft->println("File: " + buffer.getFileName() + "   ");
+    display.tft->printf("File: %s   \n", buffer.getFileName().c_str());
   if (wifi_ops.run_mode == CORE_MODE)
-    display.tft->println("Nodes: " + String(wifi_ops.getNodeCount()) + "   ");
+    display.tft->printf("Nodes: %u   \n", unsigned(wifi_ops.getNodeCount()));
 
-  display.tft->println();
-
-  display.tft->print("2.4GHz: ");
-  display.tft->print(String(count2g4) + "   ");
-  display.tft->print(" | ");
-  display.tft->print("5GHz: ");
-  display.tft->println(String(count5g) + "   ");
-
-  display.tft->print("BLE: ");
-  display.tft->print(String(bleCount) + "   ");
-  display.tft->print(" | GPS Sats: ");
-  display.tft->println(gpsSats > 0 ? String(gpsSats) + " " : "No Fix");
-
+  display.tft->printf("\n2.4GHz: %lu    | 5GHz: %lu   \nBLE: %lu    | GPS Sats: ",
+                      (unsigned long)count2g4, (unsigned long)count5g, (unsigned long)bleCount);
+  if (gpsSats > 0) display.tft->printf("%d \n", gpsSats);
+  else display.tft->println("No Fix");
   display.tft->println();
 
   display.tft->setTextColor(ST77XX_GREEN, ST77XX_BLACK);
   display.tft->print("Total Nets: ");
   display.tft->setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  display.tft->println(String(wifi_ops.getTotalNetCount()) + "   ");
+  display.tft->println(wifi_ops.getTotalNetCount());
   display.tft->setTextColor(CYAN, ST77XX_BLACK);
   display.tft->print("Total BLE: ");
   display.tft->setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  display.tft->println(String(wifi_ops.getTotalBLECount()) + "   ");
+  display.tft->println(wifi_ops.getTotalBLECount());
 }
 
 #ifdef C5_BENCH_MODE
@@ -688,6 +617,19 @@ void UI::debugLogMenu(bool open) {
   Serial.printf("BENCH SD menu open=%u\n", open);
 }
 #endif
+
+void UI::uploadLogs(uint8_t service, bool allFiles, bool retry) {
+  sdMenuDirectory.close();
+  sd_file_menu.list->clear();
+  sd_obj.sd_files->clear();
+  if (wifi_ops.beginManualUpload()) {
+    if (allFiles) wifi_ops.uploadAllPending(service, true);
+    else wifi_ops.uploadFile("/" + sd_obj.selected_file_name, retry, service);
+  }
+  wifi_ops.endManualUpload();
+  buildSDFileMenu();
+  delay(2000);
+}
 
 void UI::setupSDFileList() {
   sdMenuDirectory.close();
@@ -906,7 +848,10 @@ void UI::handleMenuNavigation() {
 
   if (c_btn.justPressed()) {
     MenuNode node = current_menu->list->get(current_menu->selected);
-    if (node.callable) node.callable();
+    if (node.callable) {
+      node.callable();
+      Switches::discardPresses();
+    }
     drawCurrentMenu();
   }
 }
@@ -926,8 +871,18 @@ void UI::main(uint32_t currentTime) {
 #endif
 
   // The dock owns the screen until departure.
-  if (wifi_ops.isDocked())
+  if (wifi_ops.isDocked()) {
+#ifdef SINGLE_NAV_BUTTON
+    const bool select = u_btn.justPressed();
+#else
+    const bool select = c_btn.justPressed();
+#endif
+    if (select || u_btn.justPressed() || d_btn.justPressed()) {
+      wifi_ops.skipDockWait(millis(), select);
+      Switches::discardPresses();
+    }
     return;
+  }
 
   extern bool g_force_display_redraw;
   bool redraw = g_force_display_redraw;
@@ -953,7 +908,7 @@ void UI::main(uint32_t currentTime) {
         (!strcmp(roleStatus, "failed") ? "Mode failed" : "Mode pending"), true);
     }
     if (roleNoticeActive) {
-      if (uint32_t(currentTime - roleNoticeAt) < 2000) return;
+      if (uint32_t(currentTime - roleNoticeAt) < 2000 && !Switches::hasPendingPress()) return;
       roleNoticeActive = false;
       redraw = true;
     }
@@ -994,15 +949,15 @@ void UI::main(uint32_t currentTime) {
           display.tft->print(buf);
         }
       } else {
-        if (this->incognito_counting) {
+        if (this->incognito_last_sec != 0) {
+          this->incognito_last_sec = 0;
           display.ctrlBacklight(false);
           display.tft->fillScreen(ST77XX_BLACK);
         }
       }
 
       // Any button press exits incognito — debounced
-      if ((u_btn.justPressed() || d_btn.justPressed()) &&
-          (currentTime - this->last_mode_change_ms >= 300)) {
+      if (u_btn.justPressed() || d_btn.justPressed() || c_btn.justPressed()) {
         this->setDisplayMode(STATS_NEW);
         display.tft->fillScreen(ST77XX_BLACK);
       }
@@ -1016,6 +971,15 @@ void UI::main(uint32_t currentTime) {
     }
 
     this->doHardRefresh();
+
+    const bool forward = u_btn.justPressed();
+    if (forward || d_btn.justPressed()) {
+      const uint8_t next = nextDisplayMode(stat_display_mode, forward);
+      setDisplayMode(next);
+      if (next == SD_FILES) drawCurrentMenu();
+      if (next == SD_FILES || next == INCOGNITO) return;
+      redraw = true;
+    }
 
     // ---- Screen 1: new large-format stats ----
     if (this->stat_display_mode == STATS_NEW) {
@@ -1045,49 +1009,6 @@ void UI::main(uint32_t currentTime) {
     else if (this->stat_display_mode == CHANNEL_POPULARITY) {
       this->drawChannelPopularity(currentTime, redraw);
     }
-
-    // ---- Button handling — debounced at 300ms ----
-    bool mode_change_ok = (currentTime - this->last_mode_change_ms >= 300);
-
-    if (u_btn.justPressed() && mode_change_ok) {
-      uint8_t next = this->nextDisplayMode(this->stat_display_mode, true);
-      this->setDisplayMode(next);
-      if (next == SD_FILES)
-        this->drawCurrentMenu();
-      else if (next == STATS_NEW)
-        this->drawStatsNew(currentTime,
-          wifi_ops.getCurrent2g4Count(), wifi_ops.getCurrent5gCount(),
-          wifi_ops.getCurrentBLECount(), gps.getNumSats(),
-          battery.getBatteryLevel(), true);
-      else if (next == FULL_STATS)
-        this->updateStats(currentTime,
-          wifi_ops.getCurrentNetCount(), wifi_ops.getCurrent2g4Count(),
-          wifi_ops.getCurrent5gCount(), wifi_ops.getCurrentBLECount(),
-          gps.getNumSats(), battery.getBatteryLevel(), true);
-      else if (next == CHANNEL_POPULARITY)
-        this->drawChannelPopularity(currentTime, true);
-    }
-
-    #ifndef SINGLE_NAV_BUTTON
-    if (d_btn.justPressed() && mode_change_ok) {
-      uint8_t next = this->nextDisplayMode(this->stat_display_mode, false);
-      this->setDisplayMode(next);
-      if (next == SD_FILES)
-        this->drawCurrentMenu();
-      else if (next == STATS_NEW)
-        this->drawStatsNew(currentTime,
-          wifi_ops.getCurrent2g4Count(), wifi_ops.getCurrent5gCount(),
-          wifi_ops.getCurrentBLECount(), gps.getNumSats(),
-          battery.getBatteryLevel(), true);
-      else if (next == FULL_STATS)
-        this->updateStats(currentTime,
-          wifi_ops.getCurrentNetCount(), wifi_ops.getCurrent2g4Count(),
-          wifi_ops.getCurrent5gCount(), wifi_ops.getCurrentBLECount(),
-          gps.getNumSats(), battery.getBatteryLevel(), true);
-      else if (next == CHANNEL_POPULARITY)
-        this->drawChannelPopularity(currentTime, true);
-    }
-    #endif
 
     #ifndef SINGLE_NAV_BUTTON
     if (c_btn.justPressed())
