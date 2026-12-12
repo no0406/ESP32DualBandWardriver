@@ -5,15 +5,16 @@ All credit for the original firmware goes to Just Call Me Koko. The original MIT
 notice in [LICENSE](LICENSE) still apply, and the changes here are released under the same license.
 
 Upstream is not modified. The custom work lives on two branches, each built on top of upstream `main`.
-- **`jcmk-c5-custom` (Core) is on upstream v2.5.1**, tagged 2026-12-07.
-- **`xiao-c5-node` stays on upstream v2.5.0** (upstream `main` from 2026-12-03). v2.5.1 only adds upload,
-  display and first-boot settings fixes, which a configured node doesn't use, so the nodes weren't
-  reflashed.
+- **Both branches are on upstream v2.5.3** (upstream `main` db98fed, 2026-12-12; v2.5.2 is tagged,
+  v2.5.3 not yet).
+- **Update the Core before any node:** v2.5.2+ nodes send SSIDs with commas as they are, and a v2.5.1
+  or older Core rejects those frames, so those networks would be lost. v2.5.0 nodes still work with a
+  v2.5.3 Core.
 
 | Branch | Hardware | Role | What it adds |
 |---|---|---|---|
 | [`jcmk-c5-custom`](https://github.com/no0406/ESP32DualBandWardriver/tree/jcmk-c5-custom) | JCMK C5 Wardriver (Waveshare ESP32-C5 on the JCMK C5 carrier) | Core (or Solo) | Boot menu, charge-only mode, SOLO scan tuning, 8 MB flash layout |
-| [`xiao-c5-node`](https://github.com/no0406/ESP32DualBandWardriver/tree/xiao-c5-node) | Seeed Studio XIAO ESP32-C5 | NODE | XIAO pin map, status LED, 8 MB flash layout |
+| [`xiao-c5-node`](https://github.com/no0406/ESP32DualBandWardriver/tree/xiao-c5-node) | Seeed Studio XIAO ESP32-C5 | NODE | XIAO pin map, status LED, build-time Core binding, 8 MB flash layout |
 
 `main` on this fork is kept as a plain mirror of upstream `main`, so it can be synced without conflicts.
 
@@ -24,8 +25,12 @@ Upstream is not modified. The custom work lives on two branches, each built on t
 - **First road drive (2026-12-05, 40 min, v2.5.0):**
   - Every result the Core received was saved to the SD card: 12,531 saved, none rejected.
   - All 10 nodes stayed connected.
-- **v2.5.1 Core:**
-  - Boots, starts the GPS before the boot menu, and runs as Core.
+- **v2.5.3 Core and nodes (2026-12-12):**
+  - The Core boots, starts the GPS before the boot menu, and runs as Core. Option 2 joins the saved
+    WiFi and serves the web page.
+  - All 10 XIAOs were flashed with a build bound to the Core and checked one at a time on both serial
+    logs. With all 10 powered together, the Core heard all 10 within about 2 s, and about 9% of its
+    sends failed (37% on the first drive).
   - Not yet road-tested.
 
 ---
@@ -81,11 +86,10 @@ automatically.
 v2.5.0 never creates a settings file. If settings are missing, it stops on **"Settings unavailable /
 SPIFFS preserved"**, by design: upstream won't overwrite a damaged configuration.
 
-- **XIAO branch (v2.5.0):** a full erase, a "Clean install" or `erase-flash` still leaves the board
-  unable to start.
-- **Core branch (v2.5.1):** upstream v2.5.1 writes factory settings when the settings partition is
-  completely blank. An erased JCMK now starts, but the role, WiFi and upload keys would all need
-  setting again.
+- **Since v2.5.1** (both branches now), upstream writes factory settings when the settings partition
+  is completely blank. An erased board starts, but its settings are gone: on the JCMK the role, WiFi
+  and upload keys need setting again.
+- On v2.5.0 an erased board stopped on "Settings unavailable".
 
 Either way, update by writing the app only, as shown below.
 
@@ -93,8 +97,8 @@ Either way, update by writing the app only, as shown below.
 
 On the XIAOs, the reset esptool does after flashing can leave the chip in a ROM watchdog loop:
 `rst:0x7 (TG0_WDT_HPSYS)` repeating, with no bootloader output. Unplug USB (and any battery) for about
-5 s and plug it back in. It then boots normally. This happened on 9 of 10 XIAOs and on none of the
-JCMK flashes.
+5 s and plug it back in. It then boots normally. This happened on 9 of 10 XIAOs in the v2.5.0 rollout,
+on none of the 10 in the v2.5.3 rollout (app only), and never on the JCMK.
 
 ---
 
@@ -246,9 +250,27 @@ before a fix) were not affected.
 
 - New logs are named `wigle-YYYY-MM-DDTHHMMSS_0000_N.log`, with `_` in place of `+`. The time is UTC.
 - The web admin escapes every file name in its links, so older `+` files on the card download and
-  upload too.
+  upload too. Upstream v2.5.2 added its own escaping (`filenameQuery`, #112), which replaced ours in the
+  v2.5.3 merge. The `_0000` names are still this branch's change.
 - A drive can span several files: the Core starts a new file every 10,000 entries (WiFi and BLE
   together), and the first file is `wardrive_N.log` if the GPS had no fix yet. Upload all of them.
+
+### Saved WiFi and dock settings didn't save (fixed by v2.5.3)
+
+On boards whose settings were upgraded from older firmware, `core_mac` can be stored as a Boolean. The
+v2.5.1 web page put `true` into the Bound Core MAC field. That isn't a MAC, so the browser's format
+check (or the device's "Invalid Core MAC" reply) blocked **every** Save on the page, including the
+saved WiFi and dock settings. Upstream v2.5.3 shows a Boolean `core_mac` as blank, so Save works again.
+Leave Bound Core MAC blank on the Core.
+
+### Merging v2.5.3
+
+- **Buttons:** upstream samples the buttons every 10 ms from a timer. It starts right after
+  `wifi_ops.begin(boot_mode)`, so the boot menu, charge-only mode and the AP exit still read the
+  buttons as before.
+- **"Starting wardrive..."** is shown after the boot menu choice and admin phase, as upstream does.
+- `connected_as_client` is gone upstream. The upload links on the web page show whenever the device
+  is connected to WiFi (option 2), as before.
 
 ### Smaller changes
 
@@ -339,7 +361,16 @@ nothing floats.
 
 - **LED macros:** `LED_ON` / `LED_OFF` replace hard-coded `HIGH` / `LOW`, so active-low LEDs work.
 - **Serial wait capped at 3 s on the XIAO.** Native USB only reports "connected" once a host opens the
-  port, so the stock `while (!Serial)` would hang forever on a power bank.
+  port, so the old stock `while (!Serial)` hung forever on a power bank. Upstream v2.5.2 removed the
+  wait altogether. This branch keeps a 3 s wait on the XIAO so a monitor opened right after a flash
+  still sees the boot log.
+- **Build-time Core binding (`NODE_DEFAULT_CORE_MAC`):** the node build has no admin web page, so
+  `core_mac` can't be set on a XIAO. Build with
+  `-DNODE_DEFAULT_CORE_MAC="\"AA:BB:CC:DD:EE:FF\""` (your Core's MAC, shown on the Core's AP screen and web
+  page) and a node with no valid `core_mac` saved binds to that Core. Its boot log shows
+  `NODE: Bound to Core AA:BB:CC:DD:EE:FF`. A bound node sends its Core requests directly to that Core
+  (acknowledged and retried by the radio) instead of broadcasting, and ignores other Cores. Without the
+  define, nothing changes. The release binaries are built without it.
 - **Compile-time role:** with `#define NODE`, the run mode is forced to NODE and the admin AP wait is
   skipped, so a node starts on its own. `#define CORE` forces CORE.
 - **VS Code tasks** (`.vscode/tasks.json`): Build / Upload / Monitor for NODE and NODE (XIAO), with the
@@ -361,8 +392,8 @@ nothing floats.
   WiFi only.
 - **Start-up stagger:** each node waits a random 0.1–5 s before joining, so a cluster powered on together
   doesn't flood the Core.
-- **Core binding** (Bound Core MAC) still can't be set on the XIAO, because the node build skips the
-  admin web page. XIAO nodes work with any Core on the ESP-NOW channel.
+- **Core binding** (Bound Core MAC) can't be set on the XIAO from a web page, because the node build
+  skips it. Use the build-time binding above, or the node works with any Core on the ESP-NOW channel.
 - **Encryption** stays off. In `DELIVERY link ... secure=1`, `secure=1` only means no key exchange is
   pending, and that is always the case with encryption off.
 
@@ -375,6 +406,10 @@ arduino-cli compile ^
   --build-property "compiler.c.elf.extra_flags=-Wl,-zmuldefs" ^
   --build-property "upload.maximum_size=3932160" --output-dir build/node_xiao src
 ```
+
+To bind the nodes to one Core, add the MAC to the first build property, for example
+`"compiler.cpp.extra_flags=-DC5_WARDRIVER -DXIAO_C5 -DNODE_DEFAULT_CORE_MAC=\"AA:BB:CC:DD:EE:FF\""`
+(check that the binary contains the MAC string before flashing).
 
 Use the same toolchain as the JCMK build (core 3.3.13, NimBLE-Arduino 2.5.2). Or run the
 **Build + Upload + Monitor (XIAO)** task in VS Code.
