@@ -5,10 +5,11 @@ All credit for the original firmware goes to Just Call Me Koko. The original MIT
 notice in [LICENSE](LICENSE) still apply, and the changes here are released under the same license.
 
 Upstream is not modified. The custom work lives on two branches, each built on top of upstream `main`.
-- **`jcmk-c5-custom` (Core) is on upstream v2.5.1**, tagged 2026-12-07.
-- **`xiao-c5-node` stays on upstream v2.5.0** (upstream `main` from 2026-12-03). v2.5.1 only adds upload,
-  display and first-boot settings fixes, which a configured node doesn't use, so the nodes weren't
-  reflashed.
+- **`jcmk-c5-custom` (Core) is on upstream v2.5.3** (upstream `main` db98fed, 2026-12-12; v2.5.2 is
+  tagged, v2.5.3 not yet).
+- **`xiao-c5-node` is still on upstream v2.5.0** (upstream `main` from 2026-12-03). v2.5.0 nodes work
+  with the v2.5.3 Core. **Update the Core before any node:** v2.5.2+ nodes send SSIDs with commas as they
+  are, and a v2.5.1 or older Core rejects those frames, so those networks would be lost.
 
 | Branch | Hardware | Role | What it adds |
 |---|---|---|---|
@@ -24,8 +25,9 @@ Upstream is not modified. The custom work lives on two branches, each built on t
 - **First road drive (2026-12-05, 40 min, v2.5.0):**
   - Every result the Core received was saved to the SD card: 12,531 saved, none rejected.
   - All 10 nodes stayed connected.
-- **v2.5.1 Core:**
+- **v2.5.3 Core (2026-12-12):**
   - Boots, starts the GPS before the boot menu, and runs as Core.
+  - Option 2 joins the saved WiFi and serves the web page.
   - Not yet road-tested.
 
 ---
@@ -246,9 +248,27 @@ before a fix) were not affected.
 
 - New logs are named `wigle-YYYY-MM-DDTHHMMSS_0000_N.log`, with `_` in place of `+`. The time is UTC.
 - The web admin escapes every file name in its links, so older `+` files on the card download and
-  upload too.
+  upload too. Upstream v2.5.2 added its own escaping (`filenameQuery`, #112), which replaced ours in the
+  v2.5.3 merge. The `_0000` names are still this branch's change.
 - A drive can span several files: the Core starts a new file every 10,000 entries (WiFi and BLE
   together), and the first file is `wardrive_N.log` if the GPS had no fix yet. Upload all of them.
+
+### Saved WiFi and dock settings didn't save (fixed by v2.5.3)
+
+On boards whose settings were upgraded from older firmware, `core_mac` can be stored as a Boolean. The
+v2.5.1 web page put `true` into the Bound Core MAC field. That isn't a MAC, so the browser's format
+check (or the device's "Invalid Core MAC" reply) blocked **every** Save on the page, including the
+saved WiFi and dock settings. Upstream v2.5.3 shows a Boolean `core_mac` as blank, so Save works again.
+Leave Bound Core MAC blank on the Core.
+
+### Merging v2.5.3
+
+- **Buttons:** upstream samples the buttons every 10 ms from a timer. It starts right after
+  `wifi_ops.begin(boot_mode)`, so the boot menu, charge-only mode and the AP exit still read the
+  buttons as before.
+- **"Starting wardrive..."** is shown after the boot menu choice and admin phase, as upstream does.
+- `connected_as_client` is gone upstream. The upload links on the web page show whenever the device
+  is connected to WiFi (option 2), as before.
 
 ### Smaller changes
 
