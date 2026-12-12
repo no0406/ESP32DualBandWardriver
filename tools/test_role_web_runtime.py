@@ -10,7 +10,7 @@ assert web.index('Invalid device mode.')<web.index('settings.saveSetting')
 assert 'run_mode =' not in web and 'saveSetting<bool>("m"' not in s
 assert web.index('server.send(modeQueued ? 202 : 200')<web.index('this->shutdownAccessPoint();')<web.index('dock_state = DOCK_STATE_NONE;')
 monitor=s[s.index('void WiFiOps::handleDockMonitoring('):s.index('void WiFiOps::departDock(')]
-assert monitor.index('if (dock_state != DOCK_STATE_MONITORING) return;')<monitor.index('this->handleDockUploading();')
+assert monitor.index('if (dock_state != DOCK_STATE_MONITORING) return;')<monitor.index('pollDockScan(currentTime, DOCK_SCAN_INTERVAL)')
 code=r'''#include <cassert>
 #include <string>
 enum {SOLO_MODE=1,CORE_MODE=3,NODE_MODE=2};
@@ -32,6 +32,34 @@ int main(){
  {Server s;s.input="";assert(validate(s,RoleRequestState::Idle)==0&&s.status==200);}
 }
 '''
+filename_query = s[s.index("static String filenameQuery("):s.index("void WiFiOps::serveConfigPage()")]
+code = code.replace("int main(){", filename_query + """
+int main(){
+ assert(filenameQuery("wigle-120000+0000_0.log")=="wigle-120000%2B0000_0.log");
+ assert(filenameQuery("a &%#.log")=="a%20%26%25%23.log");
+""")
+# Exercise the access point and dock's shared form with each running role.
+render = s[s.index("    auto roleOption ="):s.index('    html += "<strong>This Device')]
+binding = s[s.index('    if (cur_core_mac =='):s.index("    bool   cur_enc")]
+assert "const int cur_mode = run_mode;" in s
+assert 'settings.saveSetting<bool>(CORE_MAC_NAME, candidate)' in web
+assert 'saveSetting<bool>(CORE_MAC_NAME, "")' not in web
+form = """
+void checkForm(int cur_mode, String cur_core_mac, const char* expectedMac, const char* expectedRole) {
+ String html;
+""" + binding + render + """
+ assert(cur_core_mac==expectedMac);
+ const auto checked=html.find(" checked");
+ assert(checked!=String::npos && html.find(" checked",checked+1)==String::npos);
+ assert(html.find(std::string("value=\\"")+expectedRole+"\\" checked>")!=String::npos);
+}
+"""
+code = code.replace("int main(){", form + """
+int main(){
+ checkForm(CORE_MODE,"true","","core");
+ checkForm(NODE_MODE,"D0:00:00:00:00:01","D0:00:00:00:00:01","node");
+ checkForm(SOLO_MODE,"false","","solo");
+""")
 a.out.mkdir(parents=True,exist_ok=True);cpp=a.out/'role_web.cpp';exe=a.out/'role_web.exe';cpp.write_text(code)
 subprocess.run([a.compiler,*a.compiler_arg,'-std=c++17','-Wall','-Wextra','-Werror',str(cpp),'-o',str(exe)],check=True);subprocess.run([str(exe.resolve())],check=True)
 print('PASS web mode validation; pending/bad modes rejected before writes; response and dock exit precede transition')
